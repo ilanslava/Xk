@@ -1,4 +1,4 @@
-name: Build and deploy XK app
+name: Build XK app
 
 on:
   push:
@@ -7,12 +7,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -21,7 +15,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare app
+      - name: Extract and validate app
         shell: bash
         run: |
           set -euo pipefail
@@ -32,29 +26,32 @@ jobs:
           fi
           mkdir -p dist
           unzip -q "$ZIP_FILE" -d dist
-          if [ ! -f dist/index.html ]; then
-            echo "The ZIP archive does not contain index.html at its root."
-            find dist -maxdepth 3 -type f -print
+          INDEX_FILE="$(find dist -type f -name index.html -print -quit)"
+          if [ -z "$INDEX_FILE" ]; then
+            echo "No index.html found inside the ZIP archive."
+            find dist -maxdepth 4 -type f -print
             exit 1
           fi
-          echo "Prepared app from: $ZIP_FILE"
-          find dist -maxdepth 2 -type f -print
+          APP_DIR="$(dirname "$INDEX_FILE")"
+          if [ "$APP_DIR" != "dist" ]; then
+            mkdir -p site
+            cp -a "$APP_DIR"/. site/
+            rm -rf dist
+            mv site dist
+          fi
+          test -f dist/index.html
+          echo "App prepared successfully."
+          find dist -maxdepth 3 -type f -print
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+      - name: Package built app
+        run: |
+          cd dist
+          zip -qr ../XK-app-built.zip .
 
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
         with:
-          path: dist
-
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          name: XK-app-built
+          path: XK-app-built.zip
+          if-no-files-found: error
+          retention-days: 14
