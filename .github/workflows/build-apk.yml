@@ -1,0 +1,113 @@
+name: Build XK APK
+
+on:
+  push:
+    paths:
+      - '**.zip'
+  workflow_dispatch:
+    inputs:
+      source_zip:
+        description: 'ZIP path in the repository (leave blank to auto-detect)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Select source ZIP
+        id: source
+        shell: bash
+        env:
+          INPUT_ZIP: ${{ inputs.source_zip }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ZIP_PATH="$INPUT_ZIP"
+
+          if [[ -z "$ZIP_PATH" && "$EVENT_NAME" == "push" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            ZIP_PATH="$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" -- | grep -Ei '\\.zip$' | head -n 1 || true)"
+          fi
+
+          if [[ -z "$ZIP_PATH" ]]; then
+            mapfile -t ZIP_FILES < <(find . -maxdepth 3 -type f -iname '*.zip' ! -path './.git/*' | sort)
+            if [[ "${#ZIP_FILES[@]}" -ne 1 ]]; then
+              echo "::error::Expected exactly one source ZIP, found ${#ZIP_FILES[@]}. Set source_zip in workflow_dispatch or leave only the intended ZIP in the repository."
+              printf '%s\\n' "${ZIP_FILES[@]}"
+              exit 1
+            fi
+            ZIP_PATH="${ZIP_FILES[0]}"
+          fi
+
+          [[ -f "$ZIP_PATH" ]] || { echo "::error::ZIP not found: $ZIP_PATH"; exit 1; }
+          echo "path=$ZIP_PATH" >> "$GITHUB_OUTPUT"
+          echo "Building from $ZIP_PATH"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: ''
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Extract web app
+        env:
+          SOURCE_ZIP: ${{ steps.source.outputs.path }}
+        run: |
+          set -euo pipefail
+          mkdir -p extracted
+          unzip -q "$SOURCE_ZIP" -d extracted
+          INDEX_FILE="$(find extracted -type f -name index.html -print -quit)"
+          if [[ -z "$INDEX_FILE" ]]; then
+            echo "::error::The source ZIP does not contain index.html; this workflow expects the XK web/PWA app."
+            exit 1
+          fi
+          WEB_ROOT="$(dirname "$INDEX_FILE")"
+          mkdir -p www
+          cp -a "$WEB_ROOT"/. www/
+          test -s www/index.html
+
+      - name: Create Capacitor Android project
+        run: |
+          set -euo pipefail
+          npm init -y
+          npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap init XK com.ilanslava.xk --web-dir=www
+          npx cap add android
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p build-output
+          cp android/app/build/outputs/apk/debug/app-debug.apk build-output/XK-debug.apk
+          sha256sum build-output/XK-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: XK-android-apk
+          path: build-output/XK-debug.apk
+          if-no-files-found: error
+          retention-days: 14
