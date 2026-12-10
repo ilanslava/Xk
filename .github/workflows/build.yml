@@ -43,15 +43,10 @@ jobs:
           echo "App prepared successfully."
           find dist -maxdepth 3 -type f -print
 
-      - name: Package built app
-        run: |
-          cd dist
-          zip -qr ../XK-app-built.zip .
-
-      - name: Upload build artifact
+      - name: Upload app files
         uses: actions/upload-artifact@v4
         with:
           name: XK-app-built
-          path: XK-app-built.zip
+          path: dist/
           if-no-files-found: error
           retention-days: 14
