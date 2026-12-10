@@ -1,3 +1,4 @@
+# Build the app and publish its files as a single-level Actions artifact.
 name: Build XK app
 
 on:
