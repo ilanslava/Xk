@@ -34,14 +34,14 @@ jobs:
           ZIP_PATH="$INPUT_ZIP"
 
           if [[ -z "$ZIP_PATH" && "$EVENT_NAME" == "push" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
-            ZIP_PATH="$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" -- | grep -Ei '\\.zip$' | head -n 1 || true)"
+            ZIP_PATH="$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" -- | grep -Ei '\.zip$' | head -n 1 || true)"
           fi
 
           if [[ -z "$ZIP_PATH" ]]; then
             mapfile -t ZIP_FILES < <(find . -maxdepth 3 -type f -iname '*.zip' ! -path './.git/*' | sort)
             if [[ "${#ZIP_FILES[@]}" -ne 1 ]]; then
               echo "::error::Expected exactly one source ZIP, found ${#ZIP_FILES[@]}. Set source_zip in workflow_dispatch or leave only the intended ZIP in the repository."
-              printf '%s\\n' "${ZIP_FILES[@]}"
+              printf '%s\n' "${ZIP_FILES[@]}"
               exit 1
             fi
             ZIP_PATH="${ZIP_FILES[0]}"
